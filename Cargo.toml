@@ -1,0 +1,14 @@
+[package]
+name = "mod-carrust"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Dependency-free CarRust vehicle physics core (SDK-neutral)"
+
+[dependencies]
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"

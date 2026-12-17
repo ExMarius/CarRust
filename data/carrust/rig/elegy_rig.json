@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "units": "meters",
+  "axes": {
+    "forward": "+X",
+    "up": "+Y",
+    "left": "+Z"
+  },
+  "vehicle_origin": [
+    0,
+    0,
+    0
+  ],
+  "wheel_radius": 0.46,
+  "wheelbase": 2.9,
+  "track": 1.76,
+  "parts": [
+    {
+      "name": "body",
+      "mesh": "elegy_body",
+      "offset": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "wheel_fl",
+      "mesh": "elegy_wheel",
+      "offset": [
+        1.42,
+        0.46,
+        0.88
+      ],
+      "steer": true
+    },
+    {
+      "name": "wheel_fr",
+      "mesh": "elegy_wheel",
+      "offset": [
+        1.42,
+        0.46,
+        -0.88
+      ],
+      "steer": true
+    },
+    {
+      "name": "wheel_rl",
+      "mesh": "elegy_wheel",
+      "offset": [
+        -1.48,
+        0.46,
+        0.88
+      ],
+      "steer": false
+    },
+    {
+      "name": "wheel_rr",
+      "mesh": "elegy_wheel",
+      "offset": [
+        -1.48,
+        0.46,
+        -0.88
+      ],
+      "steer": false
+    },
+    {
+      "name": "steering",
+      "mesh": "elegy_steering",
+      "offset": [
+        0.63,
+        0.95,
+        -0.39
+      ],
+      "steer": true
+    }
+  ]
+}
