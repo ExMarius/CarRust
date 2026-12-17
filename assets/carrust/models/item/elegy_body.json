@@ -1,0 +1,22 @@
+{
+  "loader": "neoforge:obj",
+  "model": "carrust:models/vehicle/elegy_body.obj",
+  "shade_quads": true,
+  "textures": {
+    "paint": "carrust:vehicle/paint",
+    "glass": "carrust:vehicle/glass",
+    "grille": "carrust:vehicle/grille",
+    "trim": "carrust:vehicle/trim",
+    "lamp_white": "carrust:vehicle/lamp_white",
+    "lamp_red": "carrust:vehicle/lamp_red",
+    "metal": "carrust:vehicle/metal",
+    "interior": "carrust:vehicle/interior",
+    "seat": "carrust:vehicle/seat",
+    "rubber": "carrust:vehicle/rubber",
+    "rim": "carrust:vehicle/rim",
+    "brake": "carrust:vehicle/brake",
+    "caliper": "carrust:vehicle/caliper",
+    "leather": "carrust:vehicle/leather",
+    "hub": "carrust:vehicle/hub"
+  }
+}

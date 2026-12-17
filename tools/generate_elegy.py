@@ -215,5 +215,8 @@ def main():
                 assert all(0<int(x.split('/')[0])<=obj.count('\nv ') for x in line.split()[1:]), (name,line)
         wrapper={"loader":"neoforge:obj","model":f"carrust:models/vehicle/{name}.obj","shade_quads":True,"textures":{k:f"carrust:vehicle/{k}" for k in MATS}}
         (OUT/f'{name}.json').write_text(json.dumps(wrapper,indent=2)+'\n')
+    item_models=ROOT/'assets/carrust/models/item'; item_models.mkdir(parents=True,exist_ok=True)
+    for part in ('body','wheel','steering'):
+        (item_models/f'elegy_{part}.json').write_bytes((OUT/f'elegy_{part}.json').read_bytes())
     print('Generated Elegy procedural meshes and rig:',[(p.name,p.stat().st_size) for p in sorted(OUT.iterdir())])
 if __name__=='__main__': main()
