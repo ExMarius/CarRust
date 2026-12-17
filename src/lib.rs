@@ -1,9 +1,12 @@
 pub mod horizon_bridge;
 pub mod runtime;
 
-use mod_api::{ItemKey, ServerHost};
+use mod_api::{
+    self, Hand, HostSide, Identifier, InteractionResult, ItemKey, ItemPart, Registrar,
+    RegistrationContext, ServerHost, UseOnEvent,
+};
 use runtime::{Controls, Rig, Surface, TickResult, V3, Vehicle};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 static RIG: OnceLock<Rig> = OnceLock::new();
 fn rig() -> &'static Rig {
@@ -76,7 +79,70 @@ pub fn remove_vehicle(host: &mut dyn ServerHost, vehicle: &ActiveVehicle) -> boo
 }
 
 #[derive(Default)]
-struct CarRust;
+struct CarRust {
+    vehicles: Arc<Mutex<Vec<ActiveVehicle>>>,
+}
+
+#[derive(Clone)]
+struct VehicleItem(Arc<Mutex<Vec<ActiveVehicle>>>);
+
+#[mod_api::horizon_part]
+impl ItemPart for VehicleItem {
+    fn use_on(&self, side: HostSide<'_>, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = side else { return None; };
+        let player = host.players().acting_player()?;
+        let level = host.entity_level(player.entity())?;
+        let dimension = host.dimension_key_id(level.dimension())?;
+        let yaw = host.entity_rotation(player.entity()).map(|r| r[0].to_radians()).unwrap_or(0.0);
+        let [x, y, z] = event.pos;
+        let body = resolve_item(host, "carrust:elegy_body")?;
+        let wheel = resolve_item(host, "carrust:elegy_wheel")?;
+        let steering = resolve_item(host, "carrust:elegy_steering")?;
+        let placed = place_vehicle(
+            host,
+            &dimension,
+            [x as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5],
+            yaw,
+            body,
+            wheel,
+            steering,
+        ).ok()?;
+        if host.player_is_creative(player) != Some(true) {
+            let slot = if event.hand == Hand::Off {
+                40
+            } else {
+                host.player_selected_slot(player)? as u32
+            };
+            let held = host.player_inventory_slots(player)?
+                .into_iter()
+                .find(|(number, stack)| *number == slot && stack.item() == event.stack.item())
+                .map(|(_, stack)| stack)?;
+            let replacement = if held.count() == 1 {
+                None
+            } else {
+                let mut rest = held;
+                rest.set_count(rest.count() - 1).ok()?;
+                Some(rest)
+            };
+            if host.player_set_inventory_slot(player, slot, replacement).is_err() {
+                let _ = remove_vehicle(host, &placed);
+                return None;
+            }
+        }
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(placed);
+        Some(InteractionResult::SuccessServer)
+    }
+}
+
+fn resolve_item(host: &dyn ServerHost, id: &str) -> Option<ItemKey> {
+    let id = Identifier::parse(id).ok()?;
+    host.item_key(&id)
+}
 
 #[mod_api::horizon_mod]
-impl mod_api::Hooks for CarRust {}
+impl mod_api::Hooks for CarRust {
+    fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
+        let item = registrar.item_key("carrust:elegy_rh8");
+        registrar.item_part(item, VehicleItem(Arc::clone(&self.vehicles)));
+    }
+}
