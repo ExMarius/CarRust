@@ -190,16 +190,6 @@ fn safe_dismount_position(host: &dyn ServerHost, vehicle: &ActiveVehicle) -> Opt
 
 #[mod_api::horizon_mod]
 impl mod_api::Hooks for CarRust {
-    fn items(&self, _: &RegistrationContext, event: &mut mod_api::ItemsEvent<'_>) {
-        // Native mods must declare registry entries in code; horizon/item JSON supplies properties only.
-        event.items.extend([
-            mod_api::Item::new("carrust:elegy_rh8", "minecraft:iron_ingot"),
-            mod_api::Item::new("carrust:elegy_body", "minecraft:iron_ingot"),
-            mod_api::Item::new("carrust:elegy_wheel", "minecraft:iron_ingot"),
-            mod_api::Item::new("carrust:elegy_steering", "minecraft:iron_ingot"),
-        ]);
-    }
-
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
         let item = registrar.item_key("carrust:elegy_rh8");
         registrar.item_part(item, VehicleItem(Arc::clone(&self.vehicles), Arc::clone(&self.inputs)));
