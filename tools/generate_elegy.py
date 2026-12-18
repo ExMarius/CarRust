@@ -46,23 +46,12 @@ class Mesh:
     def write(self, name, materials):
         lines=[f'# Original CarRust procedural mesh: {self.name}', f'mtllib {name}.mtl', 's 1']
         for p in self.v: lines.append('v %.6f %.6f %.6f'%p)
-        active=None; uv_index=0
+        active=None
         for ids,mat in self.faces:
             if mat!=active: lines.extend((f'o {mat}',f'usemtl {mat}')); active=mat
-            points=[self.v[i-1] for i in ids]
-            normal=cross(tuple(points[1][j]-points[0][j] for j in range(3)),tuple(points[2][j]-points[0][j] for j in range(3)))
-            axis=max(range(3),key=lambda j:abs(normal[j]))
-            axes={0:(1,2),1:(0,2),2:(0,1)}[axis]
-            uv=[]
-            for point in points:
-                lines.append('vt %.6f %.6f'%(point[axes[0]]/1.6,point[axes[1]]/1.6)); uv_index+=1; uv.append(uv_index)
-            lines.append('f '+' '.join(f'{vertex}/{tex}' for vertex,tex in zip(ids,uv)))
+            lines.append('f '+' '.join(map(str,ids)))
         (OUT/f'{name}.obj').write_text('\n'.join(lines)+'\n')
-        mtl=[]
-        for key,color in materials.items():
-            alpha=0.58 if key=='glass' else 1.0
-            mtl.append(f'newmtl {key}\nKd {color[0]:.4f} {color[1]:.4f} {color[2]:.4f}\nd {alpha:.3f}\nKa 0.025 0.025 0.025\nKs 0.42 0.42 0.42\nNs 72')
-        (OUT/f'{name}.mtl').write_text('\n\n'.join(mtl)+'\n')
+        (OUT/f'{name}.mtl').write_text('\n'.join(f'newmtl {k}\nKd {v[0]:.4f} {v[1]:.4f} {v[2]:.4f}\nKa 0.04 0.04 0.04\nKs 0.3 0.3 0.3\nNs 48' for k,v in materials.items())+'\n')
 
 def add(a,b): return tuple(x+y for x,y in zip(a,b))
 def mul(v,s): return tuple(x*s for x in v)
@@ -95,18 +84,7 @@ def body_mesh():
                     vx,vy,vz=m.v[vi-1]; ids.append(m.vertex((vx,vy,vz-inward)))
                 m.quad(*ids,'glass')
                 continue
-            # Clip the lower side shell to circular tire envelopes; the separate arch
-            # flare follows the same radius, leaving visible tire/wheel-well clearance.
-            cxw=-1.48 if x<0 else 1.42
-            center_y=0.46
-            side_panel=i in (2,3,10,11)
-            if side_panel and abs(x-cxw)<0.56 and 0.40 < sum(m.v[k-1][1] for k in (a[i],a[i+1],b[i+1],b[i]))/4 < 0.98:
-                cy=sum(m.v[k-1][1] for k in (a[i],a[i+1],b[i+1],b[i]))/4
-                if (x-cxw)**2+(cy-center_y)**2 < 0.53**2:
-                    continue
-            # Sloping cowl and rear hatch glazing is part of the surface, not painted body.
-            if (0.38<x<0.83 and i in (5,6)) or (-1.12<x<-0.72 and i in (5,6)):
-                mat='glass'
+            if -1.05<x<.95 and i in (3,5,8,10): mat='paint'
             m.quad(a[i],a[i+1],b[i+1],b[i],mat)
     m.face(tuple(rows[0]),'paint'); m.face(tuple(reversed(rows[-1])),'paint')
     # Sculpted hood twin creases, front grille cavity, lower splitter, rear diffuser.
@@ -210,23 +188,8 @@ MATS={
 'paint':(.72,.035,.025),'glass':(.055,.13,.18),'grille':(.015,.02,.025),'trim':(.035,.04,.045),'lamp_white':(.86,.91,.95),'lamp_red':(.75,.012,.018),'metal':(.38,.40,.42),'interior':(.075,.07,.065),'seat':(.12,.025,.02),'rubber':(.025,.027,.03),'rim':(.57,.60,.62),'brake':(.22,.23,.24),'caliper':(.82,.025,.02),'leather':(.11,.07,.04),'hub':(.5,.05,.03)}
 
 def write_png(path, rgba):
-    # 64px procedural material tiles with gentle deterministic variation.
-    w=h=64; key=path.stem; base=rgba[:3]; alpha=rgba[3]
-    rows=[]
-    for y in range(h):
-        row=bytearray([0])
-        for x in range(w):
-            band=((x//8)+(y//8))%2
-            delta=5 if band else -3
-            if key in ('rubber','grille','trim'): delta=10 if (x+y)%8<2 else -4
-            elif key in ('rim','metal','hub','caliper'): delta=12 if x%16<2 or y%16<2 else -2
-            elif key in ('lamp_white','lamp_red'): delta=18 if (x//8)%2==0 else -5
-            elif key=='glass': delta=14 if (x+y)%19<2 else -3
-            color=[max(0,min(255,c+delta)) for c in base]
-            a=max(35,min(190,alpha+(22 if key=='glass' and (x+y)%19<2 else 0))) if key=='glass' else 255
-            row.extend((*color,a))
-        rows.append(bytes(row))
-    raw=b''.join(rows)
+    # Tiny valid 16x16 RGBA palette atlas, stdlib-only.
+    w=h=16; raw=b''.join(b'\0'+bytes(rgba)*w for _ in range(h))
     def chunk(kind,data): return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
     path.parent.mkdir(parents=True,exist_ok=True)
     path.write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw,9))+chunk(b'IEND',b''))
