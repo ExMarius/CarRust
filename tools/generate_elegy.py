@@ -47,7 +47,7 @@ class Mesh:
                 row.append(self.vertex((center[0]+scale[0]*math.cos(phi)*math.cos(th),center[1]+scale[1]*math.sin(phi),center[2]+scale[2]*math.cos(phi)*math.sin(th))))
             rows.append(row)
         for j in range(rings):
-            for i in range(seg): self.quad(rows[j][i],rows[j][(i+1)%seg],rows[j+1][(i+1)%seg],rows[j+1][i],mat)
+            for i in range(seg): self.quad(rows[j][i],rows[j+1][i],rows[j+1][(i+1)%seg],rows[j][(i+1)%seg],mat)
     def write(self, name, materials):
         lines=[f'# Original CarRust procedural mesh: {self.name}', f'mtllib {name}.mtl', 's 1']
         for p in self.v: lines.append('v %.6f %.6f %.6f'%p)
@@ -68,12 +68,14 @@ def box_mesh(m, bounds, mat):
     x0,x1,y0,y1,z0,z1=bounds
     v=[m.vertex(p) for p in ((x0,y0,z0),(x1,y0,z0),(x1,y0,z1),(x0,y0,z1),
                               (x0,y1,z0),(x1,y1,z0),(x1,y1,z1),(x0,y1,z1))]
-    for face in ((v[0],v[3],v[2],v[1]),(v[4],v[5],v[6],v[7]),
-                 (v[0],v[1],v[5],v[4]),(v[1],v[2],v[6],v[5]),
-                 (v[2],v[3],v[7],v[6]),(v[3],v[0],v[4],v[7])):
+    # Consistent outward winding is essential: item/OBJ renderers commonly cull backfaces.
+    for face in ((v[0],v[1],v[2],v[3]),(v[4],v[7],v[6],v[5]),
+                 (v[0],v[4],v[5],v[1]),(v[1],v[5],v[6],v[2]),
+                 (v[2],v[6],v[7],v[3]),(v[3],v[7],v[4],v[0])):
         m.face(face,mat)
 
-def panel(m, points, mat):
+def panel(m, points, mat, reverse=False):
+    points=tuple(reversed(points)) if reverse else points
     m.face(tuple(m.vertex(p) for p in points),mat)
 
 def beam(m, a, b, radius, mat, sides=8):
@@ -98,13 +100,13 @@ def body_mesh():
 
     # Cabin roof and windscreen panels. Main glazing faces are deliberately inset between pillars.
     box_mesh(m,(-1.03,.57,1.62,1.78,-.67,.67),'paint')
-    panel(m,((.54,1.62,-.62),(1.05,1.08,-.62),(1.05,1.08,.62),(.54,1.62,.62)),'glass')
-    panel(m,((-1.03,1.62,.62),(-1.47,1.06,.62),(-1.47,1.06,-.62),(-1.03,1.62,-.62)),'glass')
+    panel(m,((.54,1.62,-.62),(1.05,1.08,-.62),(1.05,1.08,.62),(.54,1.62,.62)),'glass',reverse=True)
+    panel(m,((-1.03,1.62,.62),(-1.47,1.06,.62),(-1.47,1.06,-.62),(-1.03,1.62,-.62)),'glass',reverse=True)
     # Side window apertures on both flanks: forward door glass and rear quarter glass.
     for side in (-1,1):
         z=side*.735
-        panel(m,((-.34,1.57,z),(.44,1.57,z),(.88,1.08,z),(-.34,1.08,z)),'glass')
-        panel(m,((-1.00,1.57,z),(-.43,1.57,z),(-.43,1.08,z),(-1.42,1.08,z)),'glass')
+        panel(m,((-.34,1.57,z),(.44,1.57,z),(.88,1.08,z),(-.34,1.08,z)),'glass',reverse=side>0)
+        panel(m,((-1.00,1.57,z),(-.43,1.57,z),(-.43,1.08,z),(-1.42,1.08,z)),'glass',reverse=side>0)
         # Thick A/B/C pillars, sill and beltline trim frame the apertures.
         beam(m,(.48,1.63,side*.68),(.88,1.04,side*.77),.045,'paint',8)
         beam(m,(-.39,1.63,side*.68),(-.36,1.04,side*.77),.040,'paint',8)
@@ -120,7 +122,7 @@ def body_mesh():
                 xm=(xa+xb)*.5; ym=(ya+yb)*.5
                 if any((xm-cx)**2+(ym-.46)**2 < .535**2 for cx in (-1.48,1.42)):
                     continue
-                panel(m,((xa,ya,side*.83),(xb,ya,side*.83),(xb,yb,side*.83),(xa,yb,side*.83)),'paint')
+                panel(m,((xa,ya,side*.83),(xb,ya,side*.83),(xb,yb,side*.83),(xa,yb,side*.83)),'paint',reverse=side<0)
         # Wheel-arch lips: separate low-poly flares around each tire opening.
         for cx in (-1.48,1.42):
             points=[]
