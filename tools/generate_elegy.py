@@ -61,7 +61,7 @@ class Mesh:
         mtl=[]
         for key,color in materials.items():
             alpha=0.58 if key=='glass' else 1.0
-            mtl.append(f'newmtl {key}\nKd {color[0]:.4f} {color[1]:.4f} {color[2]:.4f}\nd {alpha:.3f}\nKa 0.025 0.025 0.025\nKs 0.42 0.42 0.42\nNs 72\nmap_Kd ../../textures/vehicle/{key}.png')
+            mtl.append(f'newmtl {key}\nKd {color[0]:.4f} {color[1]:.4f} {color[2]:.4f}\nd {alpha:.3f}\nKa 0.025 0.025 0.025\nKs 0.42 0.42 0.42\nNs 72')
         (OUT/f'{name}.mtl').write_text('\n\n'.join(mtl)+'\n')
 
 def add(a,b): return tuple(x+y for x,y in zip(a,b))

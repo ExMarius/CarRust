@@ -27,7 +27,6 @@ for name in ('elegy_body','elegy_wheel','elegy_steering'):
             assert len(refs)>1 and 1<=int(refs[1])<=len(uvs),(name,token,len(uvs))
     mtl=base.with_suffix('.mtl').read_text()
     assert 'newmtl glass' in mtl and 'd 0.580' in mtl
-    assert 'map_Kd ../../textures/vehicle/' in mtl
     for tex in wrapper['textures'].values():
         path=root/'assets/carrust/textures/vehicle'/(tex.split('/')[-1]+'.png')
         assert path.is_file(),tex
