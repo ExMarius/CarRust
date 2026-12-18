@@ -52,4 +52,12 @@ for name in ('elegy_body','elegy_wheel','elegy_steering'):
         decoded=zlib.decompress(b''.join(chunks))
         assert len(decoded)==height*(1+4*width), tex
 for p in root.rglob('*.json'): json.loads(p.read_text())
-print('Assets OK: six rig parts; OBJ face indices/materials/textures and all JSON validated.')
+items=json.loads((root/'data/carrust/horizon/creative_tab/carrust.json').read_text())
+assert 'carrust:elegy_rh8' in items['items']
+for item in ('elegy_rh8','elegy_body','elegy_wheel','elegy_steering'):
+    definition=json.loads((root/f'data/carrust/horizon/item/{item}.json').read_text())
+    model=json.loads((root/f'assets/carrust/models/item/{item}.json').read_text())
+    assert definition['template']=='minecraft:iron_ingot'
+    assert model['loader']=='neoforge:obj'
+    assert model['model'].startswith('carrust:models/vehicle/')
+print('Assets OK: rig, native item/tab resources, OBJ faces/materials, PNG checksums and JSON validated.')

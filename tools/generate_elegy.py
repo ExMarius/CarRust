@@ -64,68 +64,103 @@ def cross(a,b): return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b
 def unit(v):
     l=math.sqrt(sum(x*x for x in v)); return tuple(x/l for x in v)
 
+def box_mesh(m, bounds, mat):
+    x0,x1,y0,y1,z0,z1=bounds
+    v=[m.vertex(p) for p in ((x0,y0,z0),(x1,y0,z0),(x1,y0,z1),(x0,y0,z1),
+                              (x0,y1,z0),(x1,y1,z0),(x1,y1,z1),(x0,y1,z1))]
+    for face in ((v[0],v[3],v[2],v[1]),(v[4],v[5],v[6],v[7]),
+                 (v[0],v[1],v[5],v[4]),(v[1],v[2],v[6],v[5]),
+                 (v[2],v[3],v[7],v[6]),(v[3],v[0],v[4],v[7])):
+        m.face(face,mat)
+
+def panel(m, points, mat):
+    m.face(tuple(m.vertex(p) for p in points),mat)
+
+def beam(m, a, b, radius, mat, sides=8):
+    delta=tuple(b[i]-a[i] for i in range(3))
+    m.cylinder(mul(add(a,b),.5),unit(delta),radius,math.dist(a,b),mat,sides)
+
 def body_mesh():
-    m=Mesh('Elegy RH8 coupe body and cockpit')
-    # Longitudinal stations; each cross-section is a rounded shoulder/belt/roof profile.
-    # Side-glazing aperture is intentionally open: glass is inset as its own thin surfaces.
-    stations=[(-2.35,.48,.53,.57),(-2.15,.76,.62,.64),(-1.72,.91,.72,.72),(-1.12,.92,.79,1.02),(-.72,.88,.78,1.30),(-.30,.83,.76,1.42),(.38,.84,.75,1.40),(.83,.91,.78,1.12),(1.35,.94,.77,.87),(1.90,.82,.69,.76),(2.25,.61,.60,.72),(2.38,.30,.52,.68)]
-    # ring points (z half-width, height): underbody -> sill -> shoulder -> roof edge -> crown -> opposite side
-    ring_count=12; rows=[]
-    for x,w,shoulder,roof in stations:
-        profile=[(0,.40),(w*.82,.40),(w,.56),(w*.98,shoulder),(w*.78,shoulder+.10),(w*.54,roof-.12),(w*.36,roof),(0,roof+.015),(-w*.36,roof),(-w*.54,roof-.12),(-w*.78,shoulder+.10),(-w*.98,shoulder),(-w,.56),(-w*.82,.40)]
-        row=[m.vertex((x,y,z)) for z,y in profile]; rows.append(row)
-    for a,b in zip(rows,rows[1:]):
-        for i in range(len(a)-1):
-            # front clip / hood / rear deck and side panels by longitudinal zone
-            x=(stations[rows.index(a)][0]+stations[rows.index(b)][0])/2
-            mat='paint'
-            # Side-window openings between the shoulder and roof are cut out of the shell;
-            # inset translucent panels are added slightly inward to avoid coplanar overlap.
-            side_window = (-0.80<x<0.92 and i in (4,9))
-            if side_window:
-                inward=0.025 if i==4 else -0.025
-                ids=[]
-                for vi in (a[i],a[i+1],b[i+1],b[i]):
-                    vx,vy,vz=m.v[vi-1]; ids.append(m.vertex((vx,vy,vz-inward)))
-                m.quad(*ids,'glass')
-                continue
-            if -1.05<x<.95 and i in (3,5,8,10): mat='paint'
-            m.quad(a[i],a[i+1],b[i+1],b[i],mat)
-    m.face(tuple(rows[0]),'paint'); m.face(tuple(reversed(rows[-1])),'paint')
-    # Sculpted hood twin creases, front grille cavity, lower splitter, rear diffuser.
-    for z in (-.42,.42):
-        m.cylinder((1.52,.795,z),(1,0,0),.018,.92,'trim',12)
-    grille=[m.vertex((2.385,.43,-.34)),m.vertex((2.385,.68,-.25)),m.vertex((2.385,.68,.25)),m.vertex((2.385,.43,.34))]
-    m.face(grille,'grille')
-    for yy in (.47,.52,.57,.62): m.cylinder((2.39,yy,0),(0,0,1),.008,.56,'trim',8)
-    m.cylinder((2.40,.44,0),(0,0,1),.025,0.68,'trim',24)
-    # Angular headlight housings and red rear twin round lamps, mirrored sides
+    """Block-built original coupe/sedan shell with explicit apertures and tire relief."""
+    m=Mesh('CarRust angular street coupe body, glazing and cabin')
+    # Lower monocoque and sculpted front/rear body volumes.
+    box_mesh(m,(-2.18,2.10,.43,.78,-.78,.78),'paint')
+    box_mesh(m,(.96,2.31,.70,.98,-.81,.81),'paint')       # hood/front clip
+    box_mesh(m,(-2.30,-1.39,.70,.97,-.80,.80),'paint')    # trunk/rear deck
+    box_mesh(m,(2.20,2.40,.43,.72,-.82,.82),'paint')      # front bumper
+    box_mesh(m,(-2.39,-2.19,.43,.72,-.82,.82),'paint')    # rear bumper
+    # Hood inset, splitter, trunk lip, and restrained panel seams.
+    box_mesh(m,(1.12,2.05,.985,1.005,-.59,.59),'paint')
+    box_mesh(m,(2.405,2.43,.39,.45,-.69,.69),'trim')
+    box_mesh(m,(-2.43,-2.39,.38,.43,-.72,.72),'trim')
+    box_mesh(m,(-2.23,-2.17,1.01,1.07,-.72,.72),'paint')  # low spoiler lip
+    for z in (-.47,.47): beam(m,(1.18,1.008,z),(1.93,1.008,z),.009,'trim',6)
+
+    # Cabin roof and windscreen panels. Main glazing faces are deliberately inset between pillars.
+    box_mesh(m,(-1.03,.57,1.62,1.78,-.67,.67),'paint')
+    panel(m,((.54,1.62,-.62),(1.05,1.08,-.62),(1.05,1.08,.62),(.54,1.62,.62)),'glass')
+    panel(m,((-1.03,1.62,.62),(-1.47,1.06,.62),(-1.47,1.06,-.62),(-1.03,1.62,-.62)),'glass')
+    # Side window apertures on both flanks: forward door glass and rear quarter glass.
     for side in (-1,1):
-        m.sphere((2.24,.72,side*.55),(.12,.075,.24),'lamp_white',8,16)
-        m.sphere((-2.25,.69,side*.38),(.07,.13,.12),'lamp_red',8,16)
-        m.sphere((-2.25,.69,side*.60),(.07,.13,.12),'lamp_red',8,16)
-        # flared arches: toroidal arch segments along a half-circle; wheel wells remain open
+        z=side*.735
+        panel(m,((-.34,1.57,z),(.44,1.57,z),(.88,1.08,z),(-.34,1.08,z)),'glass')
+        panel(m,((-1.00,1.57,z),(-.43,1.57,z),(-.43,1.08,z),(-1.42,1.08,z)),'glass')
+        # Thick A/B/C pillars, sill and beltline trim frame the apertures.
+        beam(m,(.48,1.63,side*.68),(.88,1.04,side*.77),.045,'paint',8)
+        beam(m,(-.39,1.63,side*.68),(-.36,1.04,side*.77),.040,'paint',8)
+        beam(m,(-1.05,1.63,side*.68),(-1.43,1.04,side*.77),.045,'paint',8)
+        beam(m,(-1.05,1.63,side*.68),(.48,1.63,side*.68),.035,'paint',8)
+        beam(m,(-1.43,1.04,side*.78),(.88,1.04,side*.78),.025,'trim',8)
+        # Blocky side body panels, subdivided to leave stair-stepped wheel wells.
+        xs=[-2.18+i*.14 for i in range(32)]
+        ys=(.44,.56,.70,.84,.98,1.06)
+        for xa,xb in zip(xs,xs[1:]):
+            if xb>2.30: continue
+            for ya,yb in zip(ys,ys[1:]):
+                xm=(xa+xb)*.5; ym=(ya+yb)*.5
+                if any((xm-cx)**2+(ym-.46)**2 < .535**2 for cx in (-1.48,1.42)):
+                    continue
+                panel(m,((xa,ya,side*.83),(xb,ya,side*.83),(xb,yb,side*.83),(xa,yb,side*.83)),'paint')
+        # Wheel-arch lips: separate low-poly flares around each tire opening.
         for cx in (-1.48,1.42):
-            pts=[]
+            points=[]
             for j in range(17):
-                a=math.pi*j/16
-                pts.append((cx+.51*math.cos(a),.54+.50*math.sin(a),side*(.91+.02*math.sin(a))))
-            for p,q in zip(pts,pts[1:]): m.cylinder(mul(add(p,q),.5),unit(tuple(qi-pi for qi,pi in zip(q,p))),.048,math.dist(p,q)*1.02,'paint',8)
-        # GT rear wing uprights + aerofoil
-        for x in (-2.0,-1.68): m.cylinder((x,1.00,side*.52),(0,1,0),.035,.40,'trim',10)
-    m.cylinder((-1.84,1.22,0),(0,0,1),.055,1.72,'paint',16)
-    # Four exhaust tips + diffuser fins
-    for z in (-.53,-.35,.35,.53): m.cylinder((-2.36,.43,z),(-1,0,0),.065,.14,'metal',20,.043)
-    for z in (-.38,-.13,.13,.38): m.cylinder((-2.19,.40,z),(0,1,0),.018,.26,'trim',8)
-    # Interior visible from open side glazing: floor, dashboard, center console, two sport seats.
-    m.cylinder((-.10,.58,0),(1,0,0),.04,1.42,'interior',20)
-    m.cylinder((.52,.91,0),(0,0,1),.045,1.40,'interior',16)
-    # seats: backrest and base as rounded low-poly cushions
-    for z in (-.39,.39):
-        m.sphere((-.67,.80,z),(.20,.30,.18),'seat',10,16)
-        m.sphere((-.91,.58,z),(.32,.10,.19),'seat',8,16)
-        m.cylinder((-.71,.79,z+(.13 if z>0 else -.13)),(0,1,0),.018,.22,'metal',8)
-    # steering wheel oriented across cabin width; rim segmented cylinder torus
+                angle=math.pi*j/16
+                points.append((cx+.535*math.cos(angle),.46+.535*math.sin(angle),side*.865))
+            for p,q in zip(points,points[1:]): beam(m,p,q,.042,'trim',8)
+        # Door cut lines, recessed handles, mirror and sill trim.
+        beam(m,(-.28,.50,side*.842),(-.28,.96,side*.842),.008,'trim',6)
+        beam(m,(1.04,.50,side*.842),(1.04,.96,side*.842),.008,'trim',6)
+        box_mesh(m,(-.12,.10,.88,.91,side*.85,side*.88) if side>0 else (-.12,.10,.88,.91,-.88,-.85),'metal')
+        box_mesh(m,(-.21,-.02,.89,.93,side*.87,side*.90) if side>0 else (-.21,-.02,.89,.93,-.90,-.87),'trim')
+        beam(m,(-1.96,.47,side*.87),(1.95,.47,side*.87),.025,'trim',8)
+        # Small mirrors on short stalks.
+        beam(m,(.61,1.02,side*.79),(.69,1.17,side*1.02),.025,'metal',8)
+        box_mesh(m,(.60,.82,1.12,1.25,side*1.12,side*1.02) if side>0 else (.60,.82,1.12,1.25,-1.12,-1.02),'paint')
+
+    # Front fascia: twin abstract grille openings, plate, lower intake and clear lamps.
+    for side in (-1,1):
+        box_mesh(m,(2.405,2.435,.68,.88,side*.70,side*.40),'lamp_white')
+        box_mesh(m,(2.41,2.44,.47,.57,side*.23,side*.05),'grille')
+        box_mesh(m,(-2.435,-2.405,.69,.89,side*.72,side*.48),'lamp_red')
+        box_mesh(m,(-2.44,-2.41,.53,.80,side*.43,side*.25),'lamp_red')
+        box_mesh(m,(2.437,2.448,.62,.66,side*.70,side*.40),'trim')
+    box_mesh(m,(2.41,2.445,.61,.80,-.31,.31),'grille')
+    box_mesh(m,(2.445,2.46,.49,.54,-.24,.24),'metal')
+    box_mesh(m,(2.462,2.47,.50,.53,-.20,.20),'trim')
+    # Rear plate recess and diffuser/exhausts.
+    box_mesh(m,(-2.445,-2.455,.49,.67,-.30,.30),'trim')
+    box_mesh(m,(-2.46,-2.47,.52,.63,-.23,.23),'metal')
+    for z in (-.57,.57): m.cylinder((-2.40,.44,z),(-1,0,0),.055,.12,'metal',16,.035)
+    for z in (-.34,-.12,.12,.34): box_mesh(m,(-2.19,-2.14,.43,.62,z-.018,z+.018),'trim')
+
+    # Interior: dark dashboard, central console, two seats, steering column and wheel.
+    box_mesh(m,(.43,.92,.94,1.12,-.58,.58),'interior')
+    box_mesh(m,(.32,.62,.75,1.02,-.13,.13),'trim')
+    for z in (-.37,.37):
+        box_mesh(m,(-.93,-.47,.76,.91,z-.20,z+.20),'seat')
+        box_mesh(m,(-.73,-.49,.90,1.39,z-.19,z+.19),'seat')
+        box_mesh(m,(-.75,-.69,1.02,1.08,z-.17,z+.17),'trim')
     add_steering(m,(.63,.95,-.39))
     return m
 
@@ -190,7 +225,7 @@ def steering_mesh():
     return m
 
 MATS={
-'paint':(.72,.035,.025),'glass':(.055,.13,.18),'grille':(.015,.02,.025),'trim':(.035,.04,.045),'lamp_white':(.86,.91,.95),'lamp_red':(.75,.012,.018),'metal':(.38,.40,.42),'interior':(.075,.07,.065),'seat':(.12,.025,.02),'rubber':(.025,.027,.03),'rim':(.57,.60,.62),'brake':(.22,.23,.24),'caliper':(.82,.025,.02),'leather':(.11,.07,.04),'hub':(.5,.05,.03)}
+'paint':(.72,.035,.025),'glass':(.055,.13,.18),'grille':(.015,.02,.025),'trim':(.035,.04,.045),'lamp_white':(.86,.91,.95),'lamp_red':(.75,.012,.018),'metal':(.38,.40,.42),'interior':(.16,.13,.095),'seat':(.58,.40,.22),'rubber':(.025,.027,.03),'rim':(.57,.60,.62),'brake':(.22,.23,.24),'caliper':(.82,.025,.02),'leather':(.11,.07,.04),'hub':(.5,.05,.03)}
 
 def write_png(path, rgba):
     # Tiny valid 16x16 RGBA palette atlas, stdlib-only.
