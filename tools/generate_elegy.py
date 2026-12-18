@@ -19,7 +19,12 @@ class Mesh:
     def vertex(self, p):
         self.v.append(tuple(float(c) for c in p)); return len(self.v)
     def face(self, idx, mat):
-        if len(idx) >= 3: self.faces.append((tuple(idx), mat))
+        if len(idx) < 3: return
+        a,b,c=(self.v[index-1] for index in idx[:3])
+        ab=tuple(b[i]-a[i] for i in range(3)); ac=tuple(c[i]-a[i] for i in range(3))
+        normal=cross(ab,ac)
+        if sum(component*component for component in normal) < 1e-12: return
+        self.faces.append((tuple(idx), mat))
     def quad(self, a,b,c,d,mat): self.face((a,b,c,d),mat)
     def cylinder(self, center, axis, radius, length, mat, n=24, inner=0.0):
         ax=unit(axis); u=unit(cross(ax,(0,1,0)) if abs(ax[1])<.9 else cross(ax,(1,0,0))); w=cross(ax,u)
@@ -93,7 +98,7 @@ def body_mesh():
     grille=[m.vertex((2.385,.43,-.34)),m.vertex((2.385,.68,-.25)),m.vertex((2.385,.68,.25)),m.vertex((2.385,.43,.34))]
     m.face(grille,'grille')
     for yy in (.47,.52,.57,.62): m.cylinder((2.39,yy,0),(0,0,1),.008,.56,'trim',8)
-    m.cylinder((2.40,.44,0),(1,0,0),.025,1.48,'trim',24)
+    m.cylinder((2.40,.44,0),(0,0,1),.025,0.68,'trim',24)
     # Angular headlight housings and red rear twin round lamps, mirrored sides
     for side in (-1,1):
         m.sphere((2.24,.72,side*.55),(.12,.075,.24),'lamp_white',8,16)

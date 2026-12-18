@@ -174,11 +174,11 @@ fn safe_dismount_position(host: &dyn ServerHost, vehicle: &ActiveVehicle) -> Opt
         let (x, z) = (car.x + offset.x, car.z + offset.z);
         let bounds = [f64::from(x - 0.32), f64::from(car.y - 1.5), f64::from(z - 0.32),
                       f64::from(x + 0.32), f64::from(car.y + 0.25), f64::from(z + 0.32)];
-        let boxes = level.collision_boxes(host, bounds)?;
-        let top = boxes.iter().filter(|b| b[3] > f64::from(x - 0.3) && b[0] < f64::from(x + 0.3)
+        let Some(boxes) = level.collision_boxes(host, bounds) else { continue; };
+        let Some(top) = boxes.iter().filter(|b| b[3] > f64::from(x - 0.3) && b[0] < f64::from(x + 0.3)
                     && b[5] > f64::from(z - 0.3) && b[2] < f64::from(z + 0.3)
                     && b[4] <= f64::from(car.y + 0.12) && b[4] >= f64::from(car.y - 1.5))
-            .map(|b| b[4]).max_by(f64::total_cmp)?;
+            .map(|b| b[4]).max_by(f64::total_cmp) else { continue; };
         let clear = [f64::from(x - 0.3), top + 0.02, f64::from(z - 0.3),
                      f64::from(x + 0.3), top + 1.82, f64::from(z + 0.3)];
         if level.has_collisions(host, clear) == Some(false) {
