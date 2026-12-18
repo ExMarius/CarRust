@@ -97,7 +97,7 @@ impl ItemPart for VehicleItem {
         let HostSide::Server(host) = side else { return None; };
         let player = host.players().acting_player()?;
         let level = player.level(host)?;
-        let dimension = level.dimension().to_string();
+        let dimension = level.dimension().id(host)?;
         let yaw = player.entity().rotation(host).map(|r| r[0].to_radians()).unwrap_or(0.0);
         let [x, y, z] = event.pos;
         let body = resolve_item(host, "carrust:elegy_body")?;
@@ -151,9 +151,10 @@ impl mod_api::Hooks for CarRust {
 
     fn entity_interact(&self, side: HostSide<'_>, event: &mut mod_api::EntityInteractEvent<'_>) -> Option<InteractionResult> {
         let HostSide::Server(host) = side else { return None; };
+        let interacted = u32::try_from(event.entity).ok()?;
         let index = {
             let vehicles = self.vehicles.lock().unwrap_or_else(|e| e.into_inner());
-            vehicles.iter().position(|v| v.displays.ids.contains(&event.entity))?
+            vehicles.iter().position(|v| v.displays.ids.contains(&interacted))?
         };
         let player = host.players().acting_player()?;
         if event.stack.is_some_and(|stack| resolve_item(host, "carrust:wrench").is_some_and(|wrench| stack.item() == wrench)) {
