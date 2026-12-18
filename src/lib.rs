@@ -2,7 +2,7 @@ pub mod horizon_bridge;
 pub mod runtime;
 
 use mod_api::{
-    self, Hand, HostSide, Identifier, InteractionResult, ItemKey, ItemPart, Registrar,
+    self, Hand, HostBlockStates, HostSide, Identifier, InteractionResult, ItemKey, ItemPart, Registrar,
     RegistrationContext, ServerHost, UseOnEvent,
 };
 use runtime::{Controls, Rig, Surface, TickResult, V3, Vehicle};
