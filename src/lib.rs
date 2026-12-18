@@ -6,11 +6,18 @@ use mod_api::{
     RegistrationContext, ServerHost, UseOnEvent,
 };
 use runtime::{Controls, Rig, Surface, TickResult, V3, Vehicle};
-use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicI32, Ordering}}};
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicI32, AtomicU64, Ordering},
+        Arc, Mutex, OnceLock,
+    },
+};
 
 static RIG: OnceLock<Rig> = OnceLock::new();
-// Local movement_input feeds the integrated server; remote players arrive through player_input.
+// Integrated-server fallback; remote clients deliver the same vanilla PlayerInput flags to player_input.
 static LOCAL_INPUT_FLAGS: AtomicI32 = AtomicI32::new(0);
+
 fn rig() -> &'static Rig {
     RIG.get_or_init(|| {
         Rig::from_json(include_str!("../data/carrust/rig/elegy_rig.json"))
@@ -26,8 +33,6 @@ pub struct ActiveVehicle {
     driver: Option<(u128, u32)>,
 }
 
-/// Server hook adapter calls this after validating the clicked item and target block.
-/// It creates one body, four wheel and one steering item display.
 pub fn place_vehicle(
     host: &mut dyn ServerHost,
     dimension: &str,
@@ -38,26 +43,16 @@ pub fn place_vehicle(
     steering: ItemKey,
 ) -> Result<ActiveVehicle, horizon_bridge::BridgeError> {
     let mut simulation = Vehicle::default();
-    simulation.position = V3 {
-        x: position[0],
-        y: position[1],
-        z: position[2],
-    };
+    simulation.position = V3 { x: position[0], y: position[1], z: position[2] };
     simulation.yaw = yaw;
     let transforms = simulation
         .tick(Controls::default(), Surface::default(), rig(), 0.0, 0.0)
         .transforms;
     let items = horizon_bridge::display_item_keys(body, wheel, steering);
     let displays = horizon_bridge::spawn_item_displays(host, dimension, items, transforms)?;
-    Ok(ActiveVehicle {
-        displays,
-        simulation,
-        dimension: dimension.to_owned(),
-        driver: None,
-    })
+    Ok(ActiveVehicle { displays, simulation, dimension: dimension.to_owned(), driver: None })
 }
 
-/// Called from the authoritative server tick; the bridge emits display updates only when dirty.
 pub fn tick_vehicle(
     host: &mut dyn ServerHost,
     vehicle: &mut ActiveVehicle,
@@ -65,13 +60,7 @@ pub fn tick_vehicle(
     surface: Surface,
     nearest_player: f32,
 ) -> TickResult {
-    let result = horizon_bridge::tick(
-        &mut vehicle.simulation,
-        rig(),
-        controls,
-        surface,
-        nearest_player,
-    );
+    let result = horizon_bridge::tick(&mut vehicle.simulation, rig(), controls, surface, nearest_player);
     if result.dirty {
         let _ = horizon_bridge::update_transform(host, vehicle.displays, &result);
     }
@@ -86,6 +75,7 @@ pub fn remove_vehicle(host: &mut dyn ServerHost, vehicle: &ActiveVehicle) -> boo
 struct CarRust {
     vehicles: Arc<Mutex<Vec<ActiveVehicle>>>,
     inputs: Arc<Mutex<HashMap<u128, i32>>>,
+    ticks: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -117,15 +107,7 @@ impl ItemPart for VehicleItem {
             };
             Some((slot, replacement))
         };
-        let placed = place_vehicle(
-            host,
-            &dimension,
-            [x as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5],
-            yaw,
-            body,
-            wheel,
-            steering,
-        ).ok()?;
+        let placed = place_vehicle(host, &dimension, [x as f32 + 0.5, y as f32 + 1.0, z as f32 + 0.5], yaw, body, wheel, steering).ok()?;
         if let Some((slot, replacement)) = consume {
             if player.set_inventory_slot(host, slot, replacement).is_err() {
                 let _ = remove_vehicle(host, &placed);
@@ -138,12 +120,86 @@ impl ItemPart for VehicleItem {
 }
 
 fn resolve_item(host: &dyn ServerHost, id: &str) -> Option<ItemKey> {
-    let id = Identifier::parse(id).ok()?;
-    host.item_key(&id)
+    host.item_key(&Identifier::parse(id).ok()?)
+}
+
+/// Probe collision tops only below the four tire patches. The bounded vertical query allows
+/// smooth slab/stair and one-block step following without loading chunks.
+fn sample_surface(host: &dyn ServerHost, vehicle: &ActiveVehicle) -> Surface {
+    let Some(level) = host.level(&vehicle.dimension) else { return Surface::default(); };
+    let yaw = runtime::Q::axis(V3 { x: 0.0, y: 1.0, z: 0.0 }, vehicle.simulation.yaw);
+    let mut contacts = [None; 4];
+    let mut friction = 0.6_f32;
+    for wheel in 0..4 {
+        let offset = yaw.rotate(rig().offsets[wheel + 1]);
+        let x = vehicle.simulation.position.x + offset.x;
+        let z = vehicle.simulation.position.z + offset.z;
+        let y = vehicle.simulation.position.y;
+        let bounds = [f64::from(x - 0.18), f64::from(y - 1.2), f64::from(z - 0.18),
+                      f64::from(x + 0.18), f64::from(y + 1.05), f64::from(z + 0.18)];
+        let Some(boxes) = level.collision_boxes(host, bounds) else { continue; };
+        contacts[wheel] = boxes.iter()
+            .filter(|b| b[3] > f64::from(x - 0.18) && b[0] < f64::from(x + 0.18)
+                     && b[5] > f64::from(z - 0.18) && b[2] < f64::from(z + 0.18)
+                     && b[4] >= f64::from(y - 1.2) && b[4] <= f64::from(y + 1.05))
+            .map(|b| b[4] as f32).max_by(f32::total_cmp);
+        if let Some(top) = contacts[wheel] {
+            if let Some(state) = level.block_state(host, [x.floor() as i32, (top - 0.001).floor() as i32, z.floor() as i32]) {
+                friction = host.block_state_friction(state).unwrap_or(friction);
+            }
+        }
+    }
+    let (mut sum, mut count) = (0.0_f32, 0_u32);
+    for height in contacts.iter().flatten() { sum += *height; count += 1; }
+    let ground_y = (count > 0).then(|| sum / count as f32);
+    let front = mean_pair(contacts[0], contacts[1]);
+    let rear = mean_pair(contacts[2], contacts[3]);
+    let left = mean_pair(contacts[0], contacts[2]);
+    let right = mean_pair(contacts[1], contacts[3]);
+    let pitch = match (front, rear) { (Some(f), Some(r)) => ((f-r) / rig().wheelbase).atan(), _ => 0.0 };
+    let roll = match (left, right) { (Some(l), Some(r)) => -((l-r) / rig().track).atan(), _ => 0.0 };
+    let grip = (0.6 / friction.max(0.05)).clamp(0.28, 1.25);
+    Surface { grip, rolling_drag: 0.018 * grip, ground_y, pitch, roll }
+}
+fn mean_pair(a: Option<f32>, b: Option<f32>) -> Option<f32> {
+    match (a, b) { (Some(a), Some(b)) => Some((a+b)*0.5), (Some(a), None) | (None, Some(a)) => Some(a), _ => None }
+}
+
+fn safe_dismount_position(host: &dyn ServerHost, vehicle: &ActiveVehicle) -> Option<[f64; 3]> {
+    let level = host.level(&vehicle.dimension)?;
+    let car = vehicle.simulation.position;
+    let yaw = runtime::Q::axis(V3 { x: 0.0, y: 1.0, z: 0.0 }, vehicle.simulation.yaw);
+    for side in [-1.0_f32, 1.0] {
+        let offset = yaw.rotate(V3 { x: 0.0, y: 0.0, z: side * 1.25 });
+        let (x, z) = (car.x + offset.x, car.z + offset.z);
+        let bounds = [f64::from(x - 0.32), f64::from(car.y - 1.5), f64::from(z - 0.32),
+                      f64::from(x + 0.32), f64::from(car.y + 0.25), f64::from(z + 0.32)];
+        let boxes = level.collision_boxes(host, bounds)?;
+        let top = boxes.iter().filter(|b| b[3] > f64::from(x - 0.3) && b[0] < f64::from(x + 0.3)
+                    && b[5] > f64::from(z - 0.3) && b[2] < f64::from(z + 0.3)
+                    && b[4] <= f64::from(car.y + 0.12) && b[4] >= f64::from(car.y - 1.5))
+            .map(|b| b[4]).max_by(f64::total_cmp)?;
+        let clear = [f64::from(x - 0.3), top + 0.02, f64::from(z - 0.3),
+                     f64::from(x + 0.3), top + 1.82, f64::from(z + 0.3)];
+        if level.has_collisions(host, clear) == Some(false) {
+            return Some([f64::from(x), top + 0.02, f64::from(z)]);
+        }
+    }
+    None
 }
 
 #[mod_api::horizon_mod]
 impl mod_api::Hooks for CarRust {
+    fn items(&self, _: &RegistrationContext, event: &mut mod_api::ItemsEvent<'_>) {
+        // Native mods must declare registry entries in code; horizon/item JSON supplies properties only.
+        event.items.extend([
+            mod_api::Item::new("carrust:elegy_rh8", "minecraft:iron_ingot"),
+            mod_api::Item::new("carrust:elegy_body", "minecraft:iron_ingot"),
+            mod_api::Item::new("carrust:elegy_wheel", "minecraft:iron_ingot"),
+            mod_api::Item::new("carrust:elegy_steering", "minecraft:iron_ingot"),
+        ]);
+    }
+
     fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
         let item = registrar.item_key("carrust:elegy_rh8");
         registrar.item_part(item, VehicleItem(Arc::clone(&self.vehicles), Arc::clone(&self.inputs)));
@@ -152,25 +208,22 @@ impl mod_api::Hooks for CarRust {
     fn entity_interact(&self, side: HostSide<'_>, event: &mut mod_api::EntityInteractEvent<'_>) -> Option<InteractionResult> {
         let HostSide::Server(host) = side else { return None; };
         let interacted = u32::try_from(event.entity).ok()?;
-        let index = {
-            let vehicles = self.vehicles.lock().unwrap_or_else(|e| e.into_inner());
-            vehicles.iter().position(|v| v.displays.ids.contains(&interacted))?
-        };
+        let index = self.vehicles.lock().unwrap_or_else(|e| e.into_inner())
+            .iter().position(|v| v.displays.ids.contains(&interacted))?;
         let player = host.players().acting_player()?;
         if event.stack.is_some_and(|stack| resolve_item(host, "carrust:wrench").is_some_and(|wrench| stack.item() == wrench)) {
+            let car = resolve_item(host, "carrust:elegy_rh8")?;
             let mut vehicles = self.vehicles.lock().unwrap_or_else(|e| e.into_inner());
             let vehicle = vehicles.remove(index);
-            let car = resolve_item(host, "carrust:elegy_rh8")?;
-            let stack = mod_api::ItemStack::of(car);
-            let occupied = player.inventory_slots(host)?;
-            if let Some(slot) = (0..36).find(|slot| !occupied.iter().any(|(used, _)| used == slot)) {
-                let _ = player.set_inventory_slot(host, slot, Some(stack));
-            } else {
-                let _ = player.entity().spawn_at_location(host, stack, 0.0);
-            }
             if let Some((_, driver_id)) = vehicle.driver {
                 if let Some(driver) = host.entity(driver_id) { let _ = driver.stop_riding(host); }
             }
+            let stack = mod_api::ItemStack::of(car);
+            if let Some(occupied) = player.inventory_slots(host) {
+                if let Some(slot) = (0..36).find(|slot| !occupied.iter().any(|(used, _)| used == slot)) {
+                    let _ = player.set_inventory_slot(host, slot, Some(stack));
+                } else { let _ = player.entity().spawn_at_location(host, stack, 0.0); }
+            } else { let _ = player.entity().spawn_at_location(host, stack, 0.0); }
             let _ = remove_vehicle(host, &vehicle);
             return Some(InteractionResult::SuccessServer);
         }
@@ -200,23 +253,55 @@ impl mod_api::Hooks for CarRust {
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut mod_api::ServerTickEvent<'_>) {
         if !matches!(event.phase, mod_api::ServerTickPhase::ServerTickStart { world_running: true }) { return; }
+        let tick = self.ticks.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         let mut vehicles = self.vehicles.lock().unwrap_or_else(|e| e.into_inner());
-        for vehicle in vehicles.iter_mut() {
-            let Some((uuid, entity_id)) = vehicle.driver else { continue; };
+        let mut index = 0;
+        while index < vehicles.len() {
+            if vehicles[index].displays.ids.iter().any(|id| host.entity(*id).is_none()) {
+                let orphaned = vehicles.remove(index);
+                if let Some((_, driver_id)) = orphaned.driver {
+                    if let Some(driver) = host.entity(driver_id) { let _ = driver.stop_riding(host); }
+                }
+                let _ = remove_vehicle(host, &orphaned);
+                continue;
+            }
+            let Some((uuid, entity_id)) = vehicles[index].driver else { index += 1; continue; };
             let flags = self.inputs.lock().unwrap_or_else(|e| e.into_inner()).get(&uuid).copied()
                 .unwrap_or_else(|| LOCAL_INPUT_FLAGS.load(Ordering::Relaxed));
             if flags & 32 != 0 {
-                if let Some(driver) = host.entity(entity_id) { let _ = driver.stop_riding(host); }
-                vehicle.driver = None;
+                if let Some(driver) = host.entity(entity_id) {
+                    let _ = driver.stop_riding(host);
+                    if let Some(pos) = safe_dismount_position(host, &vehicles[index]) { let _ = driver.teleport_to(host, pos, None); }
+                }
+                vehicles[index].driver = None;
+                self.inputs.lock().unwrap_or_else(|e| e.into_inner()).remove(&uuid);
+                index += 1;
                 continue;
             }
             let controls = Controls::from_keys(flags & 1 != 0, flags & 4 != 0, flags & 2 != 0, flags & 8 != 0, flags & 16 != 0, false);
-            let _ = tick_vehicle(host, vehicle, controls, Surface::default(), 16.0);
+            let surface = sample_surface(host, &vehicles[index]);
+            let _ = tick_vehicle(host, &mut vehicles[index], controls, surface, 16.0);
+            let seat_offset = runtime::Q::axis(V3 { x: 0.0, y: 1.0, z: 0.0 }, vehicles[index].simulation.yaw).rotate(rig().driver_seat);
+            let pos = vehicles[index].simulation.position + seat_offset;
             if let Some(driver) = host.entity(entity_id) {
-                let p = vehicle.simulation.position;
-                let _ = driver.teleport_to(host, [f64::from(p.x), f64::from(p.y + 0.82), f64::from(p.z)], Some([vehicle.simulation.yaw.to_degrees(), 0.0]));
+                let _ = driver.teleport_to(host, [f64::from(pos.x), f64::from(pos.y), f64::from(pos.z)], Some([vehicles[index].simulation.yaw.to_degrees(), 0.0]));
+            } else {
+                vehicles[index].driver = None;
+                self.inputs.lock().unwrap_or_else(|e| e.into_inner()).remove(&uuid);
             }
+            if tick % 10 == 0 {
+                if let Some(player) = host.player(uuid) {
+                    let kmh = vehicles[index].simulation.speed.abs() * 3.6;
+                    let bars = (vehicles[index].simulation.boost_charge * 8.0).round() as usize;
+                    let hud = format!("{:03.0} km/h  [{}{}]", kmh, "█".repeat(bars.min(8)), "·".repeat(8usize.saturating_sub(bars.min(8))));
+                    let _ = player.action_bar(host, mod_api::Text::literal(hud));
+                }
+            }
+            index += 1;
         }
+        self.inputs.lock().unwrap_or_else(|e| e.into_inner()).retain(|uuid, _| {
+            vehicles.iter().any(|vehicle| vehicle.driver.is_some_and(|(driver, _)| driver == *uuid))
+        });
     }
 
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut mod_api::ServerStoppingEvent) {

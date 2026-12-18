@@ -200,7 +200,7 @@ def main():
     for key,rgb in MATS.items():
         alpha=150 if key=='glass' else 255
         write_png(ROOT/f'assets/carrust/textures/vehicle/{key}.png',(*[round(c*255) for c in rgb],alpha))
-    rig={"schema":1,"units":"meters","axes":{"forward":"+X","up":"+Y","left":"+Z"},"vehicle_origin":[0,0,0],"wheel_radius":0.46,"wheelbase":2.90,"track":1.76,"parts":[
+    rig={"schema":1,"units":"meters","axes":{"forward":"+X","up":"+Y","left":"+Z"},"vehicle_origin":[0,0,0],"driver_seat":[-0.55,0.62,-0.39],"wheel_radius":0.46,"wheelbase":2.90,"track":1.76,"parts":[
       {"name":"body","mesh":"elegy_body","offset":[0,0,0]},
       {"name":"wheel_fl","mesh":"elegy_wheel","offset":[1.42,0.46,0.88],"steer":True},
       {"name":"wheel_fr","mesh":"elegy_wheel","offset":[1.42,0.46,-0.88],"steer":True},

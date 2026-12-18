@@ -11,6 +11,11 @@
     0,
     0
   ],
+  "driver_seat": [
+    -0.55,
+    0.62,
+    -0.39
+  ],
   "wheel_radius": 0.46,
   "wheelbase": 2.9,
   "track": 1.76,
