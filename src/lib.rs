@@ -145,7 +145,7 @@ fn sample_surface(host: &dyn ServerHost, vehicle: &ActiveVehicle) -> Surface {
             .map(|b| b[4] as f32).max_by(f32::total_cmp);
         if let Some(top) = contacts[wheel] {
             if let Some(state) = level.block_state(host, [x.floor() as i32, (top - 0.001).floor() as i32, z.floor() as i32]) {
-                friction = host.block_state_friction(state).unwrap_or(friction);
+                friction = host.block_states().friction(state).unwrap_or(friction);
             }
         }
     }
