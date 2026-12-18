@@ -73,14 +73,14 @@ pub fn spawn_item_displays(
 }
 
 fn configure_display(host: &mut dyn ServerHost, display: DisplayRef, key: ItemKey) -> Result<(), BridgeError> {
-    match host.display_set_item(display, Some(ItemStack::of(key))) {
+    match display.set_item(host, Some(ItemStack::of(key))) {
         Ok(true) => {}
         _ => return Err(BridgeError::ItemRejected),
     }
-    let _ = host.display_set_view_range(display, 48.0);
-    let _ = host.display_set_shadow_radius(display, 0.0);
-    let _ = host.display_set_interpolation_duration(display, INTERPOLATION_TICKS);
-    let _ = host.display_set_teleport_duration(display, INTERPOLATION_TICKS);
+    let _ = display.set_view_range(host, 48.0);
+    let _ = display.set_shadow_radius(host, 0.0);
+    let _ = display.set_interpolation_duration(host, INTERPOLATION_TICKS);
+    let _ = display.set_teleport_duration(host, INTERPOLATION_TICKS);
     Ok(())
 }
 
@@ -106,14 +106,14 @@ fn set_transform(
     interpolate: bool,
 ) -> bool {
     let p = transform.position;
-    if !host.entity_teleport_to(entity, [f64::from(p.x), f64::from(p.y), f64::from(p.z)], None) {
+    if !entity.teleport_to(host, [f64::from(p.x), f64::from(p.y), f64::from(p.z)], None) {
         return false;
     }
-    if !host.display_set_transformation(display, transformation(transform)) {
+    if !display.set_transformation(host, transformation(transform)) {
         return false;
     }
     if interpolate {
-        let _ = host.display_set_start_interpolation(display, 0);
+        let _ = display.set_start_interpolation(host, 0);
     }
     true
 }
@@ -138,7 +138,7 @@ pub fn remove_entity(host: &mut dyn ServerHost, ids: DisplaySet) -> bool {
     let mut all_removed = true;
     for id in ids.ids {
         if let Some(entity) = host.entity(id) {
-            all_removed &= host.entity_remove(entity, RemovalReason::Discarded);
+            all_removed &= entity.remove(host, RemovalReason::Discarded);
         }
     }
     all_removed
@@ -147,7 +147,7 @@ pub fn remove_entity(host: &mut dyn ServerHost, ids: DisplaySet) -> bool {
 fn remove_partial(host: &mut dyn ServerHost, ids: &[u32; PART_COUNT]) {
     for id in ids.iter().copied().filter(|id| *id != u32::MAX) {
         if let Some(entity) = host.entity(id) {
-            let _ = host.entity_remove(entity, RemovalReason::Discarded);
+            let _ = entity.remove(host, RemovalReason::Discarded);
         }
     }
 }
